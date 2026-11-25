@@ -53,7 +53,10 @@ export async function listMovies(): Promise<Movie[]> {
         theme,
         scene,
         angle,
-        notes
+        notes,
+        created_at,
+        updated_at,
+        watched_at
       )
     `)
     .order('created_at', { ascending: false });
@@ -82,6 +85,7 @@ export async function listMovies(): Promise<Movie[]> {
       log,
       posterUrl: row.poster_path ? buildPosterUrl(row.poster_path, 'w500') : null,
       posterPath: row.poster_path ?? null,
+      createdAt: typeof row.created_at === 'string' ? row.created_at : null,
     };
   });
 }
@@ -124,7 +128,10 @@ export async function getMovie(id: string): Promise<Movie | undefined> {
         theme,
         scene,
         angle,
-        notes
+        notes,
+        created_at,
+        updated_at,
+        watched_at
       )
     `)
     .eq('id', id)
@@ -152,6 +159,7 @@ export async function getMovie(id: string): Promise<Movie | undefined> {
     log,
     posterUrl: data.poster_path ? buildPosterUrl(data.poster_path, 'w500') : null,
     posterPath: data.poster_path ?? null,
+    createdAt: typeof data.created_at === 'string' ? data.created_at : null,
   };
 }
 

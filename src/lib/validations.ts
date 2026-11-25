@@ -373,7 +373,7 @@ export function extractWatchLog(watchLogs: unknown): WatchLog | undefined {
 
   if (rating === undefined || contentPotential === undefined) return undefined;
 
-  return {
+  const result: WatchLog = {
     rating,
     contentPotential,
     theme: typeof r.theme === 'string' ? r.theme : '',
@@ -381,6 +381,18 @@ export function extractWatchLog(watchLogs: unknown): WatchLog | undefined {
     angle: typeof r.angle === 'string' ? r.angle : '',
     notes: typeof r.notes === 'string' ? r.notes : '',
   };
+
+  if (typeof r.created_at === 'string') {
+    result.createdAt = r.created_at;
+  }
+  if (typeof r.updated_at === 'string') {
+    result.updatedAt = r.updated_at;
+  }
+  if (typeof r.watched_at === 'string') {
+    result.watchedAt = r.watched_at;
+  }
+
+  return result;
 }
 
 /**

@@ -4,6 +4,8 @@ import React, { useState, useTransition } from 'react';
 import Link from 'next/link';
 import { type PersonalNote } from '@/types';
 import { ConfirmInline } from '@/components/ConfirmInline';
+import { CopyButton } from '@/components/CopyButton';
+import { formatPersonalNoteText } from '@/lib/clipboard';
 
 interface NoteCardProps {
   note: PersonalNote;
@@ -158,19 +160,40 @@ export function NoteCard({
           </svg>
         </Link>
 
-        {onDelete && (
-          <ConfirmInline
-            isConfirming={isDeleting}
-            onInitiate={() => setIsDeleting(true)}
-            onConfirm={handleConfirmDelete}
-            onCancel={() => setIsDeleting(false)}
-            promptText="Hapus catatan?"
-            confirmText={isPending ? '...' : 'Hapus'}
-            cancelText="Batal"
-            triggerText="Hapus"
-            className="text-[11px] py-1.5 px-2.5 min-h-[36px]"
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Quick Copy Action */}
+          <CopyButton
+            getText={() =>
+              formatPersonalNoteText({
+                title: note.title,
+                createdAt: note.createdAt || note.updatedAt,
+                tags: note.tags,
+                content: note.content,
+              })
+            }
+            variant="ghost"
+            size="xs"
+            label="Salin"
+            copiedLabel="Tersalin"
+            toastMessage="Catatan pribadi berhasil disalin!"
+            title="Salin isi catatan"
+            className="text-muted hover:text-text"
           />
-        )}
+
+          {onDelete && (
+            <ConfirmInline
+              isConfirming={isDeleting}
+              onInitiate={() => setIsDeleting(true)}
+              onConfirm={handleConfirmDelete}
+              onCancel={() => setIsDeleting(false)}
+              promptText="Hapus catatan?"
+              confirmText={isPending ? '...' : 'Hapus'}
+              cancelText="Batal"
+              triggerText="Hapus"
+              className="text-[11px] py-1.5 px-2.5 min-h-[36px]"
+            />
+          )}
+        </div>
       </div>
     </article>
   );

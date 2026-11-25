@@ -7,6 +7,8 @@ import { type JournalEntry } from '@/types';
 import { MoodBadge } from './MoodSelector';
 import { PosterCover } from '@/components/PosterCover';
 import { ConfirmInline } from '@/components/ConfirmInline';
+import { CopyButton } from '@/components/CopyButton';
+import { formatJournalEntryText } from '@/lib/clipboard';
 import { useToast } from '@/components/Toast';
 import { deleteJournalAction } from '@/app/actions/journalActions';
 
@@ -90,6 +92,25 @@ export function JournalDetailView({ entry }: JournalDetailViewProps) {
               PUBLISHED
             </span>
           )}
+
+          {/* Salin Jurnal Action */}
+          <CopyButton
+            getText={() =>
+              formatJournalEntryText({
+                title: entry.title,
+                entryDate: entry.entryDate,
+                mood: entry.mood,
+                tags: entry.tags,
+                content: entry.content,
+              })
+            }
+            label="Salin Jurnal"
+            copiedLabel="Jurnal Tersalin!"
+            variant="secondary"
+            size="sm"
+            toastMessage="Entri jurnal berhasil disalin!"
+            className="hidden sm:inline-flex"
+          />
 
           <Link
             href={`/journal/${entry.id}/edit`}
@@ -245,6 +266,25 @@ export function JournalDetailView({ entry }: JournalDetailViewProps) {
         </Link>
 
         <div className="flex items-center gap-3">
+          {/* Prominent Salin Jurnal Action */}
+          <CopyButton
+            getText={() =>
+              formatJournalEntryText({
+                title: entry.title,
+                entryDate: entry.entryDate,
+                mood: entry.mood,
+                tags: entry.tags,
+                content: entry.content,
+              })
+            }
+            label="Salin Jurnal"
+            copiedLabel="Jurnal Tersalin!"
+            variant="secondary"
+            size="sm"
+            toastMessage="Entri jurnal berhasil disalin!"
+            className="font-medium"
+          />
+
           <Link
             href={`/journal/${entry.id}/edit`}
             className="px-4 py-2 rounded-xl border border-line bg-surface text-xs sm:text-sm font-medium text-text hover:bg-surface-elevated hover:border-primary/40 transition-colors"

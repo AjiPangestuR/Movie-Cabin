@@ -5,6 +5,9 @@ export interface WatchLog {
   scene: string;
   angle: string;
   notes: string;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  watchedAt?: string | null;
 }
 
 export interface Movie {
@@ -24,6 +27,7 @@ export interface Movie {
   posterPath?: string | null;
   watchSources?: import('./watchSource').WatchSource[];
   watchSourceSync?: import('./watchSource').WatchSourceSyncStatus;
+  createdAt?: string | null;
 }
 
 export interface UpdateMovieMetadataInput {

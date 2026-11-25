@@ -247,6 +247,7 @@ test('Phase 17 Semantics: Mood update omission preserves existing moods', () => 
     moods: ['Nostalgik'],
   };
   const validatedWithMoods = validateUpdateMovieInput(inputWithMoods);
+  assert.equal(validatedWithMoods.cleanTitle, 'Past Lives');
   assert.ok(Array.isArray(inputWithMoods.moods) && inputWithMoods.moods.length >= 1);
 });
 
