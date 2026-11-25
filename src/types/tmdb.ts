@@ -16,6 +16,7 @@ export interface TmdbMovieDetail {
   tmdbId: number;
   title: string;
   originalTitle: string;
+  originalLanguage?: string;
   releaseDate: string;
   releaseYear: number | null;
   runtime: number | null;
@@ -23,6 +24,7 @@ export interface TmdbMovieDetail {
   posterPath: string | null;
   posterUrl: string | null;
   genres: string[];
+  alternativeTitles?: Array<{ iso_3166_1: string; title: string; type?: string }>;
 }
 
 export interface TmdbSearchApiResponse {

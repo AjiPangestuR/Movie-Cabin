@@ -146,28 +146,37 @@ export function SearchModal({ isOpen, onClose }: SearchModalProps) {
   const filteredResults = useMemo<UnifiedSearchResult[]>(() => {
     const q = query.trim().toLowerCase();
 
-    // 1. Map and filter Movies
+    // 1. Map and filter Movies (mendukung pencarian judul tampilan & judul asli)
     const matchedMovies: UnifiedSearchResult[] = movies
       .filter((m) => {
         if (!q) return true;
         const matchTitle = m.title.toLowerCase().includes(q);
+        const matchOrigTitle = Boolean(
+          m.originalTitle && m.originalTitle.toLowerCase().includes(q)
+        );
         const matchYear = m.year?.toString().includes(q);
         const matchMood = m.moods?.some((mood) => mood.toLowerCase().includes(q));
-        return matchTitle || matchYear || matchMood;
+        return matchTitle || matchOrigTitle || matchYear || matchMood;
       })
-      .map((m) => ({
-        id: m.id,
-        category: 'movie',
-        title: m.title,
-        subtitle: m.year ? `(${m.year})` : undefined,
-        badgeText: m.done ? 'DITONTON' : 'WATCHLIST',
-        badgeClass: m.done
-          ? 'bg-ok/15 text-ok border border-ok/30'
-          : 'bg-primary/15 text-primary-bright border border-primary/30',
-        tags: m.moods?.slice(0, 2),
-        posterUrl: m.posterUrl,
-        route: `/bank/${m.id}`,
-      }));
+      .map((m) => {
+        let subtitle = m.year ? `(${m.year})` : undefined;
+        if (m.originalTitle && m.originalTitle !== m.title) {
+          subtitle = subtitle ? `${subtitle} • ${m.originalTitle}` : m.originalTitle;
+        }
+        return {
+          id: m.id,
+          category: 'movie',
+          title: m.title,
+          subtitle,
+          badgeText: m.done ? 'DITONTON' : 'WATCHLIST',
+          badgeClass: m.done
+            ? 'bg-ok/15 text-ok border border-ok/30'
+            : 'bg-primary/15 text-primary-bright border border-primary/30',
+          tags: m.moods?.slice(0, 2),
+          posterUrl: m.posterUrl,
+          route: `/bank/${m.id}`,
+        };
+      });
 
     // 2. Map and filter Journals (title, body content, tags, mood)
     const matchedJournals: UnifiedSearchResult[] = journals

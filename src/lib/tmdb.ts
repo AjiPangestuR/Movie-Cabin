@@ -8,6 +8,102 @@ const TMDB_BASE_URL = 'https://api.themoviedb.org/3';
 const TMDB_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
 
 /**
+ * Regex pendeteksi karakter non-Latin:
+ * - CJK (Hanzi/Kanji/Hanja), Hiragana, Katakana
+ * - Hangul (Korea)
+ * - Cyrillic (Rusia, Ukraina, dll.)
+ * - Thai
+ * - Arabic
+ * - Greek
+ */
+const NON_LATIN_REGEX =
+  /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\uac00-\ud7af\u1100-\u11ff\u0400-\u04ff\u0e00-\u0e7f\u0600-\u06ff\u0370-\u03ff]/;
+
+export function hasNonLatinCharacters(text: string): boolean {
+  if (!text) return false;
+  return NON_LATIN_REGEX.test(text);
+}
+
+/**
+ * Normalisasi transliterasi judul untuk film non-Latin
+ */
+export function resolveMovieTitles(input: {
+  title?: string | null;
+  originalTitle?: string | null;
+  originalLanguage?: string | null;
+  alternativeTitles?: Array<{ iso_3166_1: string; title: string; type?: string }>;
+}): {
+  displayTitle: string;
+  originalTitle: string | null;
+  originalLanguage: string | null;
+  isTransliterated: boolean;
+} {
+  const rawTitle = (input.title || '').trim();
+  const rawOrigTitle = (input.originalTitle || '').trim();
+  const rawLang = (input.originalLanguage || '').trim() || null;
+
+  const titleHasNonLatin = hasNonLatinCharacters(rawTitle);
+  const origHasNonLatin = hasNonLatinCharacters(rawOrigTitle);
+
+  if (titleHasNonLatin) {
+    let latinAlternative: string | null = null;
+
+    if (input.alternativeTitles && Array.isArray(input.alternativeTitles)) {
+      const preferred = input.alternativeTitles.find(
+        (t) =>
+          ['US', 'GB', 'ID', 'EN', 'INTERNATIONAL'].includes((t.iso_3166_1 || '').toUpperCase()) &&
+          !hasNonLatinCharacters(t.title) &&
+          t.title.trim().length > 0
+      );
+
+      if (preferred) {
+        latinAlternative = preferred.title.trim();
+      } else {
+        const anyLatin = input.alternativeTitles.find(
+          (t) => !hasNonLatinCharacters(t.title) && t.title.trim().length > 0
+        );
+        if (anyLatin) {
+          latinAlternative = anyLatin.title.trim();
+        }
+      }
+    }
+
+    if (!latinAlternative && !origHasNonLatin && rawOrigTitle) {
+      latinAlternative = rawOrigTitle;
+      return {
+        displayTitle: latinAlternative,
+        originalTitle: rawTitle,
+        originalLanguage: rawLang,
+        isTransliterated: true,
+      };
+    }
+
+    return {
+      displayTitle: latinAlternative || rawTitle,
+      originalTitle: rawOrigTitle || rawTitle,
+      originalLanguage: rawLang,
+      isTransliterated: Boolean(latinAlternative && latinAlternative !== rawTitle),
+    };
+  }
+
+  if (origHasNonLatin) {
+    return {
+      displayTitle: rawTitle || 'Untitled',
+      originalTitle: rawOrigTitle || rawTitle,
+      originalLanguage: rawLang,
+      isTransliterated: true,
+    };
+  }
+
+  return {
+    displayTitle: rawTitle || rawOrigTitle || 'Untitled',
+    originalTitle: rawOrigTitle && rawOrigTitle !== rawTitle ? rawOrigTitle : null,
+    originalLanguage: rawLang,
+    isTransliterated: false,
+  };
+}
+
+/**
  * Mendapatkan token TMDB dari environment server secara aman
  */
 export function getTmdbToken(): string | null {
@@ -58,8 +154,8 @@ export function parseReleaseYear(releaseDate: string | null | undefined): number
  */
 export function normalizeTmdbMovie(raw: Record<string, unknown>): TmdbMovieSearchResult {
   const id = typeof raw.id === 'number' ? raw.id : 0;
-  const title = typeof raw.title === 'string' ? raw.title : '';
-  const originalTitle = typeof raw.original_title === 'string' ? raw.original_title : title;
+  const rawTitle = typeof raw.title === 'string' ? raw.title : '';
+  const rawOriginalTitle = typeof raw.original_title === 'string' ? raw.original_title : rawTitle;
   const releaseDate = typeof raw.release_date === 'string' ? raw.release_date : '';
   const overview = typeof raw.overview === 'string' ? raw.overview : '';
   const posterPath = typeof raw.poster_path === 'string' ? raw.poster_path : null;
@@ -67,17 +163,23 @@ export function normalizeTmdbMovie(raw: Record<string, unknown>): TmdbMovieSearc
   const originalLanguage = typeof raw.original_language === 'string' ? raw.original_language : 'en';
   const voteAverage = typeof raw.vote_average === 'number' ? Math.round(raw.vote_average * 10) / 10 : 0;
 
+  const resolved = resolveMovieTitles({
+    title: rawTitle,
+    originalTitle: rawOriginalTitle,
+    originalLanguage,
+  });
+
   return {
     tmdbId: id,
-    title,
-    originalTitle,
+    title: resolved.displayTitle,
+    originalTitle: resolved.originalTitle || rawOriginalTitle,
     releaseDate,
     releaseYear: parseReleaseYear(releaseDate),
     overview,
     posterPath,
     posterUrl: buildPosterUrl(posterPath, 'w500'),
     backdropPath,
-    originalLanguage,
+    originalLanguage: resolved.originalLanguage || originalLanguage,
     voteAverage,
   };
 }
@@ -96,10 +198,37 @@ export function normalizeTmdbDetail(raw: Record<string, unknown>): TmdbMovieDeta
       .filter((name: string) => name.length > 0);
   }
 
+  let alternativeTitles: Array<{ iso_3166_1: string; title: string; type?: string }> = [];
+  if (
+    raw.alternative_titles &&
+    typeof raw.alternative_titles === 'object' &&
+    Array.isArray((raw.alternative_titles as { titles?: unknown[] }).titles)
+  ) {
+    alternativeTitles = ((raw.alternative_titles as { titles: unknown[] }).titles)
+      .filter((t): t is Record<string, unknown> => Boolean(t && typeof t === 'object' && 'title' in t))
+      .map((t) => ({
+        iso_3166_1: typeof t.iso_3166_1 === 'string' ? t.iso_3166_1 : '',
+        title: typeof t.title === 'string' ? t.title : '',
+        type: typeof t.type === 'string' ? t.type : undefined,
+      }));
+  }
+
+  // Terapkan normalisasi judul Latin terpadu
+  const resolved = resolveMovieTitles({
+    title: base.title,
+    originalTitle: base.originalTitle,
+    originalLanguage: base.originalLanguage,
+    alternativeTitles,
+  });
+
   return {
     ...base,
+    title: resolved.displayTitle,
+    originalTitle: resolved.originalTitle || base.originalTitle,
+    originalLanguage: resolved.originalLanguage || base.originalLanguage,
     runtime,
     genres,
+    alternativeTitles,
   };
 }
 
@@ -213,7 +342,7 @@ export async function getTmdbMovieDetail(
   }
 
   const language = options.language || 'id-ID';
-  const url = `${TMDB_BASE_URL}/movie/${tmdbId}?language=${encodeURIComponent(language)}`;
+  const url = `${TMDB_BASE_URL}/movie/${tmdbId}?language=${encodeURIComponent(language)}&append_to_response=alternative_titles`;
 
   let res: Response;
   try {

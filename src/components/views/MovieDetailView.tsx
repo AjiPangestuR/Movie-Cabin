@@ -4,10 +4,9 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Movie, type WatchSource, getAccessTypeLabel } from '@/types';
-import { updateMovieMoods, deleteMovie } from '@/lib/movies';
+import { deleteMovie } from '@/lib/movies';
 import { deleteWatchSource, setPrimaryWatchSource } from '@/lib/watchSources';
 import { PosterCover } from '@/components/PosterCover';
-import { MoodChips } from '@/components/MoodChips';
 import { Badge } from '@/components/Badge';
 import { ConfirmInline } from '@/components/ConfirmInline';
 import { FilmStripDivider } from '@/components/FilmStripDivider';
@@ -15,6 +14,7 @@ import { TmdbAttribution } from '@/components/TmdbAttribution';
 import { useToast } from '@/components/Toast';
 import { WatchSourceModal } from '@/components/WatchSourceModal';
 import { DeleteWatchSourceDialog } from '@/components/DeleteWatchSourceDialog';
+import { EditMovieModal } from '@/components/EditMovieModal';
 
 export interface RelatedJournalSummary {
   id: string;
@@ -48,6 +48,7 @@ export function MovieDetailView({
   // Watch Sources State (Phase 16.2 Integration)
   const [watchSources, setWatchSources] = useState<WatchSource[]>(initialWatchSources);
   const [isAddEditModalOpen, setIsAddEditModalOpen] = useState(false);
+  const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingSource, setEditingSource] = useState<WatchSource | null>(null);
   const [sourceToDelete, setSourceToDelete] = useState<WatchSource | null>(null);
   const [isDeletingSource, setIsDeletingSource] = useState(false);
@@ -55,27 +56,6 @@ export function MovieDetailView({
 
   const primarySource = watchSources.find((s) => s.isPrimary);
   const hasSafeWatchUrl = /^https?:\/\/\S+$/i.test(movie.watchUrl || '');
-
-  const handleToggleMood = async (mood: string) => {
-    const isExisting = movie.moods.includes(mood);
-    if (isExisting && movie.moods.length === 1) {
-      showToast('Minimal satu mood.', true);
-      return;
-    }
-
-    const nextMoods = isExisting
-      ? movie.moods.filter((m) => m !== mood)
-      : [...movie.moods, mood];
-
-    try {
-      const updated = await updateMovieMoods(movie.id, nextMoods);
-      setMovie(updated);
-      showToast('Mood berhasil diperbarui.');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Gagal memperbarui mood.';
-      showToast(msg, true);
-    }
-  };
 
   const handleDeleteConfirm = async () => {
     try {
@@ -330,6 +310,11 @@ export function MovieDetailView({
             <h1 className="font-serif font-bold text-lg sm:text-xl text-text tracking-tight leading-snug line-clamp-2">
               {movie.title}
             </h1>
+            {movie.originalTitle && movie.originalTitle !== movie.title && (
+              <p className="text-xs text-lavender italic line-clamp-1">
+                {movie.originalTitle}
+              </p>
+            )}
 
             {/* Quick Metadata */}
             <div className="flex items-center gap-1.5 sm:gap-2 text-xs font-mono text-muted flex-wrap">
@@ -366,14 +351,26 @@ export function MovieDetailView({
               <span>{movie.done ? 'Edit Catatan Riset' : 'Catat Setelah Nonton'}</span>
             </Link>
 
-            <div className="flex justify-center sm:justify-end items-center">
-              <ConfirmInline
-                isConfirming={isDeleting}
-                onInitiate={() => setIsDeleting(true)}
-                onConfirm={handleDeleteConfirm}
-                onCancel={() => setIsDeleting(false)}
-              />
-            </div>
+            <button
+              type="button"
+              onClick={() => setIsEditModalOpen(true)}
+              className="btn secondary w-full text-center text-xs sm:text-sm font-medium flex items-center justify-center gap-2 hover:border-primary-bright transition-all py-2.5 min-h-[44px]"
+            >
+              <svg viewBox="0 0 24 24" className="w-4 h-4 stroke-current fill-none stroke-[2]" aria-hidden="true">
+                <path d="M12 20h9" />
+                <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+              </svg>
+              <span>Edit Metadata</span>
+            </button>
+          </div>
+
+          <div className="flex justify-center sm:justify-end items-center pt-1">
+            <ConfirmInline
+              isConfirming={isDeleting}
+              onInitiate={() => setIsDeleting(true)}
+              onConfirm={handleDeleteConfirm}
+              onCancel={() => setIsDeleting(false)}
+            />
           </div>
         </div>
       </div>
@@ -414,6 +411,18 @@ export function MovieDetailView({
                 <span>{movie.done ? 'Edit Catatan Riset' : 'Catat Setelah Nonton'}</span>
               </Link>
 
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(true)}
+                className="btn secondary w-full text-center text-xs sm:text-sm font-medium flex items-center justify-center gap-2 hover:border-primary-bright transition-all min-h-[44px]"
+              >
+                <svg viewBox="0 0 24 24" className="w-4 h-4 stroke-current fill-none stroke-[2]" aria-hidden="true">
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+                </svg>
+                <span>Edit Metadata</span>
+              </button>
+
               <div className="pt-2 flex justify-center">
                 <ConfirmInline
                   isConfirming={isDeleting}
@@ -449,6 +458,11 @@ export function MovieDetailView({
             <h1 className="font-serif font-bold text-2xl sm:text-3xl lg:text-4xl text-text tracking-tight leading-tight">
               {movie.title}
             </h1>
+            {movie.originalTitle && movie.originalTitle !== movie.title && (
+              <p className="text-sm sm:text-base text-lavender italic mt-1 font-serif">
+                {movie.originalTitle}
+              </p>
+            )}
 
             {/* Metadata Ledger */}
             <div className="mt-3 flex items-center gap-2 sm:gap-3 text-xs sm:text-sm font-mono text-muted flex-wrap">
@@ -468,21 +482,35 @@ export function MovieDetailView({
             </div>
           </section>
 
-          {/* Mood Assignment Section */}
+          {/* Mood Assignment Section (Read-Only Badges, Managed in Edit Metadata) */}
           <section className="space-y-2.5">
             <div className="flex items-center justify-between">
               <h2 className="text-xs font-pixel uppercase tracking-wider text-muted flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-primary-bright" />
                 <span>Kurasi Suasana / Mood</span>
               </h2>
-              <span className="text-[11px] text-muted/60 font-mono">Ketuk untuk ubah</span>
+              <button
+                type="button"
+                onClick={() => setIsEditModalOpen(true)}
+                className="text-[11px] text-primary-bright hover:underline font-mono cursor-pointer"
+              >
+                Ubah di Edit Metadata →
+              </button>
             </div>
-            <MoodChips
-              moods={availableMoods.length > 0 ? availableMoods : movie.moods}
-              selectedMoods={movie.moods}
-              onToggle={handleToggleMood}
-              wrap
-            />
+            {movie.moods && movie.moods.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {movie.moods.map((mood) => (
+                  <span
+                    key={mood}
+                    className="inline-flex items-center px-3 py-1.5 rounded-full text-xs font-medium bg-primary/15 text-primary-bright border border-primary/30"
+                  >
+                    #{mood}
+                  </span>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-muted italic">Belum ada mood yang dikurasi.</p>
+            )}
           </section>
 
           {/* Synopsis Section */}
@@ -863,6 +891,17 @@ export function MovieDetailView({
         isDeleting={isDeletingSource}
         onConfirm={handleDeleteSourceConfirm}
         onCancel={() => setSourceToDelete(null)}
+      />
+
+      {/* Edit Movie Metadata Modal */}
+      <EditMovieModal
+        isOpen={isEditModalOpen}
+        onClose={() => setIsEditModalOpen(false)}
+        movie={movie}
+        availableMoods={availableMoods}
+        onSuccess={(updatedMovie) => {
+          setMovie(updatedMovie);
+        }}
       />
     </div>
   );

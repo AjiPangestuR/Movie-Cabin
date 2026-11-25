@@ -11,6 +11,8 @@ export interface Movie {
   id: string; // UUID from PostgreSQL
   tmdbId: number | null;
   title: string;
+  originalTitle?: string | null;
+  originalLanguage?: string | null;
   year: number | string;
   runtime: number | string;
   moods: string[];
@@ -22,6 +24,19 @@ export interface Movie {
   posterPath?: string | null;
   watchSources?: import('./watchSource').WatchSource[];
   watchSourceSync?: import('./watchSource').WatchSourceSyncStatus;
+}
+
+export interface UpdateMovieMetadataInput {
+  movieId: string;
+  title: string;
+  originalTitle?: string | null;
+  originalLanguage?: string | null;
+  year?: number | string | null;
+  runtime?: number | string | null;
+  synopsis?: string;
+  posterPath?: string | null;
+  moods?: string[];
+  tmdbId?: number | null;
 }
 
 export interface Mood {

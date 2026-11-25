@@ -34,6 +34,11 @@ export function MovieCard({
           <h3 className="font-sans font-semibold text-sm sm:text-[15px] leading-snug text-text group-hover:text-primary-bright transition-colors line-clamp-1">
             {movie.title}
           </h3>
+          {movie.originalTitle && movie.originalTitle !== movie.title && (
+            <p className="text-[11px] text-lavender/80 italic truncate leading-tight mt-0.5">
+              {movie.originalTitle}
+            </p>
+          )}
 
           <div className="text-muted text-xs mt-1 flex items-center gap-1.5 flex-wrap">
             {movie.year && <span className="font-pixel text-[11px] text-muted">{movie.year}</span>}
