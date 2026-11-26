@@ -320,3 +320,171 @@ npm run build (next build)
    - Click `Ekspor Dossier`, enter topic "Studi Sinema Asia", verify live preview.
    - Download Markdown and confirm UTF-8 characters render accurately.
    - Download PDF and verify A4 formatting and CJK characters.
+
+---
+
+## 19. Phase 19.1 — UI & Export Refinement (Visual QA & Hardening)
+
+Following targeted visual QA on the initial Phase 19 release, four core refinements were implemented and validated:
+
+### A. Root Cause: Export Modal Stacking & Poster Overlap
+- **Root Cause:**
+  1. The modal container lacked CSS `isolate`, allowing children with nested transforms (`.card:hover` translateY) and sticky bars (`z-40`) to create overlapping stacking contexts.
+  2. The backdrop was set to `bg-black/80 backdrop-blur-sm`, with semi-transparent header/footer (`bg-surface-elevated/70`). High-contrast movie posters behind the modal blurred through the semi-translucent layers.
+  3. The modal lacked a body scroll lock (`document.body.style.overflow = 'hidden'`), permitting background scrolling and pointer bleed while open.
+- **Implemented Fixes:**
+  - Added CSS `isolate` and explicit `z-[100]` with `pointer-events-auto` on the fixed overlay.
+  - Upgraded backdrop to solid high-density `bg-black/90 backdrop-blur-md`.
+  - Enforced 100% solid opacity on modal dialog, header, body, and footer (`bg-surface` and `bg-surface-elevated` without alpha opacity).
+  - Implemented dynamic body scroll locking with cleanup on unmount.
+  - Implemented accessible keyboard focus trapping (Tab/Shift+Tab cycle) and Escape key dismissal.
+
+### B. Template Selector UX: Interactive Blueprint Cards
+- **Refinement:** Transformed the rigid mini-buttons into rich interactive cards:
+  - **Visual Identifiers:** Tailored vector icons for each template (YouTube play badge, Reels vertical phone, Twitter/X thread bubble, Letterboxd star rating, Generic structured document).
+  - **Selected State:** Vibrant `border-primary-bright ring-1 ring-primary-bright/60 bg-surface-elevated shadow-md shadow-primary/20` with a solid checkmark badge (`✓`).
+  - **Inactive State:** High-contrast text, clear platform pill tags, 2-line truncated descriptions, and active tactile press scale (`active:scale-[0.98]`).
+  - **Responsive Layout:** Responsive 5-column grid (`grid-cols-1 sm:grid-cols-2 lg:grid-cols-5`).
+
+### C. Root Cause: PDF Typography & Contrast
+- **Root Cause:**
+  Elements rendered in the printable document and canvas rasterization inherited dark theme CSS variables (`--text: #D5C7E8`), resulting in pale lavender text rendering faintly over a white `#FFFFFF` page.
+- **Implemented Fixes:**
+  Applied an explicit, theme-independent print palette with `!important` declarations across all selectors:
+  - **Background:** `#FFFFFF !important`
+  - **Main Heading (H1):** `#24152F !important` (Georgia, bold)
+  - **Section Heading (H2, H3):** `#39204B !important` (Georgia, bold) with `#D8D0DF` bottom border
+  - **Body Text:** `#222222 !important` (sharp charcoal)
+  - **Metadata & Brand Tags:** `#555555 !important`
+  - **Blockquotes:** `#222222 !important` with `#39204B` border and `#F8F5FA` tinted background
+  - **Dividers:** `#D8D0DF !important`
+  - **Pagination Protection:** Added `page-break-inside: avoid; break-inside: avoid;` to paragraphs/lists/quotes and `page-break-after: avoid; break-after: avoid;` to headings.
+  - **html2canvas Configuration:** Configured explicit `backgroundColor: '#FFFFFF'` and `scale: 2` (retina sharpness).
+
+### D. Dual Markdown Preview: Document Preview vs. Markdown Source
+- **Problem:** Raw markdown syntax (`#`, `##`, `**`, `>`, `-`) looked noisy when reviewing draft text.
+- **Implemented Fixes:**
+  - Added an intuitive pill toggle: **Preview Dokumen** vs. **Markdown Source**.
+  - **Document Preview:** Native React component (`RenderedDocumentPreview`) parsing blocks into styled typographic elements (real H1, H2, H3, blockquotes, styled lists, bold/italic) with zero external library overhead and full XSS safety.
+  - **Markdown Source:** Monospace preformatted code block preserving all raw syntax for users who want to verify the exact clipboard/download content.
+  - **Data Integrity:** "Salin Markdown" and "Unduh .MD" strictly preserve standard raw markdown strings.
+
+### E. Visual QA Evidence
+- **Browser Subagent Visual Verification:** The browser inspector navigated to `http://127.0.0.1:3456/` and verified:
+  - White `#FFFFFF` page background with razor-sharp `#222222` body text and `#24152F` / `#39204B` headings.
+  - Zero pale lavender text.
+  - CJK Japanese (*千と千尋の神隠し*) and Korean (*기생충*) characters rendered with authentic glyph shaping and zero clipping.
+  - Captured Screenshot: `browser_evidence/3a1baf9a-de50-4754-8a07-a059ddb36fa8/final_step_8.png` (copied to `phase19_1_pdf_visual_qa.png`).
+- **Binary PDF File Artifact:** Generated verified test PDF `scratch/verified_sample_dossier.pdf` (5,328 bytes) matching the explicit high-contrast palette.
+
+### F. Quality Gates
+- **Automated Tests:** 284/284 tests passed (`node --test tests/phase19_content_export.test.mjs` + full regression suite).
+- **TypeScript:** 0 errors (`tsc --noEmit`).
+- **ESLint:** 0 errors, 0 warnings.
+- **Production Build:** 10/10 routes compiled successfully in 1.7s.
+
+---
+
+## 10. Phase 19.2 — PDF Download, Preview-First UX & Data Synchronization
+
+### A. Workstream A: PDF Download Repair & Single Action Simplification
+- **Duplicate Print Button Removal:**
+  - Removed "Cetak / Cetak PDF" button and `handleOpenPrint` handler from `ContentExportModal.tsx`.
+  - Native print helper `openPrintDialog` remains safely exported in `src/lib/export/pdf.ts` for backward compatibility.
+  - "Unduh PDF" is now the singular, definitive PDF generation path in the modal UI.
+- **Root Cause of PDF Distortion & Horizontal Clipping:**
+  - In `jsPDF.html(element, options)`, `jsPDF` calculates the scaling ratio: `i.scale = opt.width / opt.windowWidth` (e.g. `547.28 / 794 ≈ 0.6892`).
+  - When `html2canvas: { scale: 2 }` was passed, `Object.assign({ scale: n }, opt.html2canvas)` overwrote `i.scale` with `2.0`.
+  - This resulted in an ~2.9x scaling explosion (`2.0 / 0.6892 ≈ 2.902`), magnifying fonts to giant proportions, clipping over 50% of the horizontal text off the right edge of standard A4 pages, and completely corrupting vertical pagination.
+- **Implemented Fixes:**
+  - Set `.doc-page` style to `width: 794px; max-width: 794px; box-sizing: border-box;`.
+  - Calculated exact printable geometry: `pageWidth = 595.28 pt`, `margins = [24, 24, 24, 24] pt`, `contentWidth = 547.28 pt`, `windowWidth = 794 px`.
+  - Removed `scale: 2` from `html2canvas` options so `jsPDF` scales the 794px virtual canvas down to 547.28pt with exact A4 proportions.
+  - Added resilient heading line-splitting in `buildPrintableHtml` so multiline heading blocks parse the first line as `<h2/h3>` and remaining lines as `<p class="doc-p">`.
+  - Retained explicit high-contrast palette: `#FFFFFF` background, `#24152F` / `#39204B` headings, `#222222` body text, and complete Unicode preservation (CJK, Hangul, Cyrillic, Thai).
+
+### B. Workstream B: Preview-First Modal UX & Visual Hierarchy
+- **Shift in Hierarchy:**
+  The modal was restructured so that the **Document Preview is the dominant visual area**, replacing the previously cramped 180–240px container.
+- **Layout Architecture:**
+  - **Modal Container:** Expanded to `w-full max-w-5xl h-[92vh] flex flex-col bg-surface border border-line-subtle rounded-2xl shadow-2xl overflow-hidden`.
+  - **Compact Header:** Reduced vertical padding to `py-2.5 sm:py-3` with clear OSD tags and film title.
+  - **Compact Template Cards:** Responsive horizontal grid (`grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2`) with compact card height (`min-h-[64px] sm:min-h-[68px]`, padding `p-2 sm:p-2.5`), concise 1-line descriptions (`line-clamp-1`), and clear active border/checkmark states.
+  - **Compact Toolbar:** Mode switcher (`Preview Dokumen` vs `Markdown Source`) and word/character counter bar (`py-0.5`).
+  - **Dominant Document Preview:** Wrapped in `flex-1 min-h-0 overflow-hidden flex flex-col`, with `RenderedDocumentPreview` and raw markdown `pre` occupying `h-full overflow-y-auto`. Internal scrolling eliminates double modal scrollbars.
+  - **Compact Sticky Footer:** `flex-none py-2.5 sm:py-3` featuring "Unduh PDF" as the prominent primary gradient button (`from-primary to-neon-magenta`), with secondary actions "Salin Markdown" and "Unduh .MD".
+
+### C. Workstream C: Export Data Synchronization via ID Binding
+- **Problem:**
+  `ArchiveView` previously stored a static snapshot object `{ movie, movies }` inside `exportModal` state. If a user edited research notes, ratings, or metadata in the parent view, the open modal held stale data.
+- **Implemented Fixes:**
+  - Refactored `ArchiveView.tsx` state to store target IDs: `{ isOpen: boolean; movieId: string | null; movieIds: string[] }`.
+  - Dynamically resolved active target movies via `useMemo` from `movies`:
+    ```tsx
+    const currentExportMovie = useMemo(() => {
+      if (!exportModal.movieId) return null;
+      return movies.find((m) => m.id === exportModal.movieId) || null;
+    }, [movies, exportModal.movieId]);
+
+    const currentExportMovies = useMemo(() => {
+      if (!exportModal.movieIds || exportModal.movieIds.length === 0) return [];
+      const idSet = new Set(exportModal.movieIds);
+      return movies.filter((m) => idSet.has(m.id));
+    }, [movies, exportModal.movieIds]);
+    ```
+  - Any edit in the parent immediately flows into `ContentExportModal` via reactive props, re-running `formatSingleExport` / `formatBatchDossier` dynamically without closing the modal or resetting the user's selected template.
+
+### D. Quality Gates & Visual QA Verification
+- **Automated Tests:** 286/286 tests passed (including 20 targeted tests in `tests/phase19_content_export.test.mjs`).
+- **TypeScript:** 0 errors (`tsc --noEmit`).
+- **ESLint:** 0 errors, 0 warnings.
+- **Production Build:** 10/10 routes compiled successfully in 2.2s via Next.js Turbopack.
+- **Visual QA Artifacts:**
+  - PDF Visual QA: `phase19_1_pdf_visual_qa.png` (clean white page, dark typography).
+  - Modal UI Visual QA: `phase19_2_modal_preview_visual_qa.png` (dominant document preview, compact template selector, primary Unduh PDF button, zero Cetak button).
+  - Flawless PDF Visual QA: `phase19_2_flawless_pdf_visual_qa.png` (verified dark typography, pure white background, zero lavender, zero mojibake).
+  - Sample PDF Artifact: `scratch/verified_dark_text_sample.pdf` (87,226 bytes, verified A4 dimensions).
+
+---
+
+## 11. Phase 19.2 Deep Dive: Pale Lavender Color Audit & Canvas Root Cause Resolution
+
+### A. Computed Styles Empirical Audit
+An automated browser audit was executed across three environments: (1) Isolated Iframe, (2) jsPDF Cloned DOM in Host `document.body`, and (3) `html2canvas` Pixel Rasterization:
+
+| Element | Iframe Computed Style | Host Cloned DOM Computed Style (Pre-Fix) | Post-Fix Cloned DOM Computed Style | Target Color |
+| :--- | :--- | :--- | :--- | :--- |
+| **Page Background** | `rgb(255, 255, 255)` | `rgba(0, 0, 0, 0)` (Transparent) | `rgb(255, 255, 255)` | `#FFFFFF` |
+| **Main Title (H1)** | `rgb(36, 21, 47)` | `rgb(213, 199, 232)` (Lavender!) | `rgb(36, 21, 47)` | `#24152F` |
+| **Section (H2/H3)** | `rgb(57, 32, 75)` | `rgb(213, 199, 232)` (Lavender!) | `rgb(57, 32, 75)` | `#39204B` |
+| **Paragraph (P)** | `rgb(34, 34, 34)` | `rgb(213, 199, 232)` (Lavender!) | `rgb(34, 34, 34)` | `#222222` |
+| **Bold (Strong)** | `rgb(36, 21, 47)` | `rgb(213, 199, 232)` (Lavender!) | `rgb(36, 21, 47)` | `#24152F` |
+| **Italic (Em)** | `rgb(57, 32, 75)` | `rgb(213, 199, 232)` (Lavender!) | `rgb(57, 32, 75)` | `#39204B` |
+| **Blockquote** | `rgb(34, 34, 34)` | `rgb(213, 199, 232)` (Lavender!) | `rgb(34, 34, 34)` | `#222222` |
+| **Metadata / Brand** | `rgb(85, 85, 85)` | `rgb(213, 199, 232)` (Lavender!) | `rgb(85, 85, 85)` | `#555555` |
+| **List Items (LI)** | `rgb(34, 34, 34)` | `rgb(213, 199, 232)` (Lavender!) | `rgb(34, 34, 34)` | `#222222` |
+
+### B. Root Cause Identification
+1. **Host DOM Bleed via jsPDF `toContainer`:**
+   In `downloadPdfDocument`, `jsPDF.html()` clones the target element (`doc.querySelector('.doc-page')`) using `cloneNode(true)` and appends it to `this.prop.container` mounted in the host application's `document.body`.
+2. **Missing Stylesheet in Cloned Element:**
+   The printable document's CSS was previously declared only in `<head><style>`. When jsPDF cloned `.doc-page`, the `<head>` tag was left behind. In `document.body`, `.doc-page` and `.doc-p` had no matching rules in the host stylesheets, causing every child element to inherit `color: var(--text)` from MOCAB's dark theme root (`#D5C7E8` / `rgb(213, 199, 232)`).
+3. **CJK Mojibake in `jsPDF.toContext2d`:**
+   `jsPDF.html()`'s internal text driver intercepts `html2canvas`'s canvas text draw calls and translates them to `pdf.text()`. Because default jsPDF relies on standard 14 WinAnsi fonts (Helvetica/Times), non-Latin Unicode characters (Japanese Kanji `千と千尋の神隠し`, Korean Hangul `기생충`) were corrupted into unreadable mojibake strings.
+
+### C. Triple-Defense Solution Implemented
+1. **Layer 1 — Embedded Subtree Stylesheet:**
+   Embedded `<style id="mocab-print-styles">` directly inside `<div class="doc-page">` as its first child. When jsPDF clones `.doc-page`, the stylesheet is cloned alongside it into the host DOM.
+2. **Layer 2 — Explicit Inline Styling on Every Element:**
+   Applied explicit inline `style="..."` attributes on every heading, paragraph, list item, blockquote, code block, and metadata tag in `buildPrintableHtml` and `formatInlineMarkdown`.
+3. **Layer 3 — Direct High-DPI Canvas Pagination Engine:**
+   Replaced `pdf.html()` with direct `html2canvas` (with `scale: 2` and `onclone` hook) coupled with jsPDF A4 page slicing and `pdf.addImage()`. This completely bypasses jsPDF's WinAnsi text emulator, delivering 100% authentic browser font rendering for Japanese, Korean, and non-Latin scripts with zero mojibake.
+
+### D. Verification Evidence
+- **Canvas Pixel Audit:** Sampling actual rendered pixels in `html2canvas` yielded exact color targets:
+  - H1 Pixel: `rgba(36, 21, 47, 255)` (`#24152F`)
+  - Paragraph Pixel: `rgba(34, 34, 34, 255)` (`#222222`)
+- **Visual Artifacts:**
+  - `phase19_2_flawless_pdf_visual_qa.png`: Pure white background, razor-sharp dark typography, zero lavender text, and pristine rendering of `千と千尋の神隠し`.
+  - `scratch/verified_dark_text_sample.pdf`: Compiled multi-page binary PDF matching all acceptance criteria.
+

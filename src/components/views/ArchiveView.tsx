@@ -44,21 +44,33 @@ export function ArchiveView({ initialMovies = [] }: ArchiveViewProps) {
   const [isSelectionMode, setIsSelectionMode] = useState(false);
   const [selectedMovieIds, setSelectedMovieIds] = useState<Set<string>>(new Set());
 
-  // Export Modal State (Workstream E)
+  // Export Modal State (Phase 19 & 19.2: ID-based reactive data binding)
   const [exportModal, setExportModal] = useState<{
     isOpen: boolean;
-    movie?: Movie | null;
-    movies?: Movie[];
+    movieId: string | null;
+    movieIds: string[];
   }>({
     isOpen: false,
-    movie: null,
-    movies: [],
+    movieId: null,
+    movieIds: [],
   });
 
   // Filter movies that are watched AND have creative research logs
   const archivedMovies = useMemo(() => {
     return movies.filter((m) => m.done && m.log);
   }, [movies]);
+
+  // Dynamically resolve active export target movie(s) from current movies collection
+  const currentExportMovie = useMemo(() => {
+    if (!exportModal.movieId) return null;
+    return movies.find((m) => m.id === exportModal.movieId) || null;
+  }, [movies, exportModal.movieId]);
+
+  const currentExportMovies = useMemo(() => {
+    if (!exportModal.movieIds || exportModal.movieIds.length === 0) return [];
+    const idSet = new Set(exportModal.movieIds);
+    return movies.filter((m) => idSet.has(m.id));
+  }, [movies, exportModal.movieIds]);
 
   // Extract frequently occurring theme & mood discovery keywords (Workstream C)
   const discoveryKeywords = useMemo(() => {
@@ -219,8 +231,8 @@ export function ArchiveView({ initialMovies = [] }: ArchiveViewProps) {
   const handleOpenSingleExport = (movie: Movie) => {
     setExportModal({
       isOpen: true,
-      movie,
-      movies: [],
+      movieId: movie.id,
+      movieIds: [],
     });
   };
 
@@ -228,8 +240,8 @@ export function ArchiveView({ initialMovies = [] }: ArchiveViewProps) {
     if (selectedMoviesList.length === 0) return;
     setExportModal({
       isOpen: true,
-      movie: null,
-      movies: selectedMoviesList,
+      movieId: null,
+      movieIds: selectedMoviesList.map((m) => m.id),
     });
   };
 
@@ -773,13 +785,13 @@ export function ArchiveView({ initialMovies = [] }: ArchiveViewProps) {
       </section>
 
       {/* ─────────────────────────────────────────────────────────────
-          CONTENT EXPORT MODAL (Phase 19)
+          CONTENT EXPORT MODAL (Phase 19 & 19.2)
          ───────────────────────────────────────────────────────────── */}
       <ContentExportModal
         isOpen={exportModal.isOpen}
-        onClose={() => setExportModal({ isOpen: false, movie: null, movies: [] })}
-        movie={exportModal.movie}
-        movies={exportModal.movies}
+        onClose={() => setExportModal({ isOpen: false, movieId: null, movieIds: [] })}
+        movie={currentExportMovie}
+        movies={currentExportMovies}
       />
     </div>
   );

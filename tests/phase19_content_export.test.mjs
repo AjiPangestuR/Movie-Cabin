@@ -300,7 +300,7 @@ test('Phase 19 — Workstream C: Keyword extraction filters stopwords and ranks 
 // WORKSTREAM D: PRINTABLE HTML & PDF LAYOUT GENERATION
 // ─────────────────────────────────────────────────────────────
 
-test('Phase 19 — Workstream D: buildPrintableHtml generates clean ivory A4 document with Unicode support', () => {
+test('Phase 19 — Workstream D: buildPrintableHtml generates clean ivory A4 document with explicit high-contrast palette', () => {
   const html = buildPrintableHtml({
     title: 'Dossier Riset: Spirited Away (千と千尋の神隠し)',
     subtitle: 'Naskah Riset Sinema Studio Ghibli',
@@ -319,9 +319,12 @@ Kritik konsumerisme modern dalam metafora dongeng.
   assert.ok(html.includes('<html lang="id">'));
   assert.ok(html.includes('<meta charset="utf-8" />'));
 
-  // Clean white / ivory background styling
-  assert.ok(html.includes('background: #FFFFFF;'));
-  assert.ok(html.includes('color: #111827;'));
+  // Clean white background & explicit high-contrast text palette (Phase 19.1 Refinement)
+  assert.ok(html.includes('background-color: #FFFFFF !important;'));
+  assert.ok(html.includes('color: #222222 !important;'));
+  assert.ok(html.includes('color: #24152F !important;')); // Main heading
+  assert.ok(html.includes('color: #39204B !important;')); // Section heading
+  assert.ok(html.includes('color: #555555 !important;')); // Metadata
 
   // Standard A4 print setup
   assert.ok(html.includes('@page {'));
@@ -330,7 +333,7 @@ Kritik konsumerisme modern dalam metafora dongeng.
 
   // Page break CSS support
   assert.ok(html.includes('.film-break-header {'));
-  assert.ok(html.includes('page-break-before: always;'));
+  assert.ok(html.includes('page-break-before: always'));
 
   // Font family fallback with Japanese/Korean/CJK and emoji support
   assert.ok(html.includes('Georgia'));
@@ -368,7 +371,9 @@ test('Phase 19 — Workstream E: ContentExportModal component integration verifi
   assert.ok(content.includes('handleCopyMarkdown'), 'Must provide copy action');
   assert.ok(content.includes('handleDownloadMarkdown'), 'Must provide markdown download action');
   assert.ok(content.includes('handleDownloadPdf'), 'Must provide PDF download action');
-  assert.ok(content.includes('handleOpenPrint'), 'Must provide print dialog action');
+  // Phase 19.2: Print button removed from ContentExportModal
+  assert.ok(!content.includes('handleOpenPrint'), 'Must not provide duplicate handleOpenPrint');
+  assert.ok(!content.includes('Cetak / Cetak PDF'), 'Must not render Cetak / Cetak PDF button in modal');
 
   // Batch dossier features
   assert.ok(content.includes('topicInput'), 'Must support batch topic input');
@@ -397,4 +402,177 @@ test('Phase 19 — Workstream E: ArchiveView integration of Discovery, Batch Sel
   // Export modal integration
   assert.ok(content.includes('ContentExportModal'), 'ArchiveView must render ContentExportModal');
   assert.ok(content.includes('Ekspor Riset...'), 'Movie card must have Ekspor Riset... action button');
+});
+
+// ─────────────────────────────────────────────────────────────
+// PHASE 19.1 REFINEMENT REGRESSION TESTS
+// ─────────────────────────────────────────────────────────────
+
+test('Phase 19.1 Regression — Modal Layering Contract, Backdrop & Stacking Isolation', () => {
+  const modalPath = path.resolve(process.cwd(), 'src/components/ContentExportModal.tsx');
+  const content = fs.readFileSync(modalPath, 'utf8');
+
+  // 1. High z-index with stacking isolation
+  assert.ok(content.includes('z-[100]'), 'Modal overlay must use z-[100] above all UI elements');
+  assert.ok(content.includes('isolate'), 'Modal overlay must declare CSS isolation to prevent stacking bleed');
+
+  // 2. Solid dark backdrop preventing poster bleed-through
+  assert.ok(content.includes('bg-black/90'), 'Backdrop must use solid high-opacity dark background');
+  assert.ok(content.includes('pointer-events-auto'), 'Backdrop overlay must capture all pointer events');
+
+  // 3. Body scroll locking
+  assert.ok(content.includes('document.body.style.overflow = \'hidden\''), 'Must lock body scroll while modal is open');
+  assert.ok(content.includes('document.body.style.overflow = originalOverflow'), 'Must restore body scroll when modal unmounts');
+
+  // 4. Solid modal card and header/footer
+  assert.ok(content.includes('bg-surface'), 'Modal container must declare solid surface background');
+  assert.ok(content.includes('bg-surface-elevated'), 'Modal header and footer must declare elevated solid background');
+
+  // 5. Accessible Focus Trap & Escape key
+  assert.ok(content.includes('focus-visible'), 'Modal elements must support focus-visible');
+  assert.ok(content.includes('e.key === \'Tab\''), 'Modal must implement Tab focus trapping');
+  assert.ok(content.includes('e.key === \'Escape\''), 'Modal must support Escape key dismissal');
+});
+
+test('Phase 19.1 & 19.2 Regression — Template Selector UX & Compact Interactive Cards', () => {
+  const modalPath = path.resolve(process.cwd(), 'src/components/ContentExportModal.tsx');
+  const content = fs.readFileSync(modalPath, 'utf8');
+
+  // 1. Interactive compact card layout
+  assert.ok(content.includes('grid-cols-2 sm:grid-cols-3 lg:grid-cols-5'), 'Must render responsive compact card grid');
+  assert.ok(content.includes('min-h-[64px]'), 'Must use compact card minimum height');
+
+  // 2. Selected card styling: primary purple border, ring, glow accent, and checkmark
+  assert.ok(content.includes('border-primary-bright'), 'Selected card must have primary-bright border');
+  assert.ok(content.includes('ring-primary-bright'), 'Selected card must have subtle primary ring');
+  assert.ok(content.includes('shadow-primary'), 'Selected card must have subtle primary glow shadow');
+  assert.ok(content.includes('✓'), 'Selected card must render checkmark badge');
+
+  // 3. Inactive card styling & feedback
+  assert.ok(content.includes('hover:bg-surface-hover'), 'Cards must have hover elevation state');
+  assert.ok(content.includes('active:scale-[0.98]'), 'Cards must provide active tactile click feedback');
+  assert.ok(content.includes('getTemplateIcon'), 'Must render distinct icon for each template option');
+});
+
+test('Phase 19.1 & 19.2 Regression — PDF CSS Explicit Contrast, Page Dimensions & No Double Scaling', () => {
+  const pdfPath = path.resolve(process.cwd(), 'src/lib/export/pdf.ts');
+  const content = fs.readFileSync(pdfPath, 'utf8');
+
+  // Explicit color palette
+  assert.ok(content.includes('background-color: #FFFFFF !important;'), 'Background must be explicitly #FFFFFF !important');
+  assert.ok(content.includes('color: #24152F !important;'), 'Main heading must be #24152F !important');
+  assert.ok(content.includes('color: #39204B !important;'), 'Section heading must be #39204B !important');
+  assert.ok(content.includes('color: #222222 !important;'), 'Body text must be #222222 !important');
+  assert.ok(content.includes('color: #555555 !important;'), 'Metadata and brand tags must be #555555 !important');
+  assert.ok(content.includes('#D8D0DF'), 'Dividers and borders must be #D8D0DF');
+
+  // Exact A4 Dimensions & High-DPI Pagination
+  assert.ok(content.includes('547.28'), 'jsPDF content width calculation must be 547.28 pt (A4 595.28 minus 2x24pt margin)');
+  assert.ok(content.includes('contentWidth'), 'jsPDF content width must calculate contentWidth');
+  assert.ok(content.includes('pageHeightPx'), 'Must calculate exact A4 pageHeightPx for clean pagination');
+  assert.ok(content.includes('page-break-inside: avoid'), 'Must avoid breaks inside paragraphs, quotes, and lists');
+  assert.ok(content.includes('page-break-after: avoid'), 'Must avoid breaks immediately following headings');
+
+  // HTML2Canvas options & onclone hook for explicit theme independence
+  assert.ok(content.includes('backgroundColor: \'#FFFFFF\''), 'html2canvas must set explicit white background');
+  assert.ok(content.includes('onclone'), 'html2canvas must provide onclone hook to enforce explicit print colors');
+
+  // Helper native print remains exported
+  assert.ok(content.includes('export function openPrintDialog'), 'openPrintDialog must remain exported in pdf.ts');
+});
+
+test('Phase 19.1 Regression — Markdown Preview Modes (Document Preview vs Markdown Source)', () => {
+  const modalPath = path.resolve(process.cwd(), 'src/components/ContentExportModal.tsx');
+  const content = fs.readFileSync(modalPath, 'utf8');
+
+  // Preview Mode state & Toggle
+  assert.ok(content.includes('previewMode'), 'Must declare previewMode state');
+  assert.ok(content.includes('Preview Dokumen'), 'Must render Preview Dokumen toggle tab');
+  assert.ok(content.includes('Markdown Source'), 'Must render Markdown Source toggle tab');
+
+  // Native Rendered Document component
+  assert.ok(content.includes('RenderedDocumentPreview'), 'Must include RenderedDocumentPreview component');
+  assert.ok(content.includes('renderInlineContent'), 'Must parse inline bold, italic, and code safely');
+
+  // Raw source code element
+  assert.ok(content.includes('<pre'), 'Must render <pre><code> block in source mode');
+  assert.ok(content.includes('select-all'), 'Source mode must support select-all');
+
+  // Copy and download raw markdown preservation
+  assert.ok(content.includes('copyToClipboard(markdownOutput)'), 'Copy action must preserve raw markdown string');
+  assert.ok(content.includes('downloadMarkdownFile(markdownOutput, filenameBase)'), 'Download MD action must use raw markdown string');
+});
+
+// ─────────────────────────────────────────────────────────────
+// PHASE 19.2 REFINEMENT TESTS
+// ─────────────────────────────────────────────────────────────
+
+test('Phase 19.2 — Workstream B: Preview-First Modal Layout and Visual Hierarchy', () => {
+  const modalPath = path.resolve(process.cwd(), 'src/components/ContentExportModal.tsx');
+  const content = fs.readFileSync(modalPath, 'utf8');
+
+  // Modal Container dimensions
+  assert.ok(content.includes('max-w-5xl'), 'Modal must expand to max-w-5xl for wide document preview');
+  assert.ok(content.includes('h-[92vh]'), 'Modal must use h-[92vh] fixed viewport height');
+  assert.ok(content.includes('flex flex-col'), 'Modal must use flex flex-col container');
+  assert.ok(content.includes('overflow-hidden'), 'Modal container must prevent outer window scrolling');
+
+  // Dominant Preview Area
+  assert.ok(content.includes('flex-1 min-h-0'), 'Document Preview must have flex-1 min-h-0 to occupy all remaining space');
+  assert.ok(content.includes('h-full overflow-y-auto'), 'RenderedDocumentPreview and source pre must scroll internally');
+
+  // Compact Header & Footer
+  assert.ok(content.includes('py-2.5 sm:py-3 border-b'), 'Header must have compact vertical padding');
+  assert.ok(content.includes('py-2.5 sm:py-3 border-t'), 'Footer must have compact vertical padding');
+
+  // Unduh PDF as primary action
+  assert.ok(content.includes('bg-gradient-to-r from-primary to-neon-magenta'), 'Unduh PDF must be the prominent gradient primary button');
+});
+
+test('Phase 19.2 — Workstream C: Reactive Data Synchronization via Movie IDs', () => {
+  const viewPath = path.resolve(process.cwd(), 'src/components/views/ArchiveView.tsx');
+  const content = fs.readFileSync(viewPath, 'utf8');
+
+  // ID-based state binding
+  assert.ok(content.includes('movieId: string | null'), 'ArchiveView exportModal state must track movieId');
+  assert.ok(content.includes('movieIds: string[]'), 'ArchiveView exportModal state must track movieIds array');
+
+  // Reactive dynamic derivation
+  assert.ok(content.includes('currentExportMovie = useMemo'), 'Must dynamically derive currentExportMovie via useMemo');
+  assert.ok(content.includes('currentExportMovies = useMemo'), 'Must dynamically derive currentExportMovies via useMemo');
+
+  // Functional reactivity simulation
+  const initialMovie = {
+    id: 'm100',
+    title: 'Old Title',
+    year: 2020,
+    done: true,
+    log: {
+      rating: 7,
+      angle: 'Initial angle',
+      notes: 'Initial notes',
+    },
+  };
+
+  const initialExport = formatSingleExport(initialMovie, 'youtube');
+  assert.ok(initialExport.includes('Old Title'));
+  assert.ok(initialExport.includes('Initial angle'));
+
+  // User edits notes/angle in parent
+  const updatedMovie = {
+    ...initialMovie,
+    title: 'Updated Title',
+    log: {
+      ...initialMovie.log,
+      angle: 'Updated fresh thesis angle',
+      notes: 'Updated comprehensive research observations',
+    },
+  };
+
+  const updatedExport = formatSingleExport(updatedMovie, 'youtube');
+  assert.ok(updatedExport.includes('Updated Title'));
+  assert.ok(updatedExport.includes('Updated fresh thesis angle'));
+  assert.ok(updatedExport.includes('Updated comprehensive research observations'));
+  assert.ok(!updatedExport.includes('Old Title'));
+  assert.ok(!updatedExport.includes('Initial angle'));
 });
