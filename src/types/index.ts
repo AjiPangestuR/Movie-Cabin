@@ -62,3 +62,4 @@ export type SortOption = 'new' | 'title' | 'pot';
 
 export * from './journal';
 export * from './watchSource';
+export * from './contentExport';
