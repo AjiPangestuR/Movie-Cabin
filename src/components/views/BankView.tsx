@@ -2,7 +2,8 @@
 
 import React, { useState, useMemo } from 'react';
 import { Movie, StatusFilter, SortOption } from '@/types';
-import { MoodChips } from '@/components/MoodChips';
+// MoodChips filtering is encapsulated within MoodDropdownFilter
+import { MoodDropdownFilter } from '@/components/MoodDropdownFilter';
 import { MovieCard } from '@/components/MovieCard';
 import { EmptyState } from '@/components/EmptyState';
 import { Badge } from '@/components/Badge';
@@ -60,8 +61,11 @@ export function BankView({ initialMovies = [], initialMoods = [] }: BankViewProp
       const matchStatus =
         status === 'all' || (status === 'yes' ? m.done : !m.done);
 
-      // Search match
-      const matchQuery = !q || m.title.toLowerCase().includes(q);
+      // Search match (mendukung judul Indonesia/Latin & judul asli originalTitle)
+      const matchQuery =
+        !q ||
+        m.title.toLowerCase().includes(q) ||
+        (Boolean(m.originalTitle) && (m.originalTitle as string).toLowerCase().includes(q));
 
       return matchMood && matchStatus && matchQuery;
     });
@@ -171,54 +175,39 @@ export function BankView({ initialMovies = [], initialMoods = [] }: BankViewProp
           )}
         </div>
 
-        {/* Mood Chips Row */}
-        {availableMoods.length > 0 && (
-          <div className="pt-1">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] font-pixel uppercase tracking-wider text-muted">
-                FILTER MOOD ({selectedMoods.length ? `${selectedMoods.length} AKTIF` : 'SEMUA'})
-              </span>
-              {selectedMoods.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedMoods([])}
-                  className="text-xs text-neon-magenta hover:underline cursor-pointer"
-                >
-                  Reset Mood
-                </button>
-              )}
-            </div>
-            <MoodChips
-              moods={availableMoods}
-              selectedMoods={selectedMoods}
-              onToggle={handleToggleMood}
-              wrap
-            />
-          </div>
-        )}
+        {/* Filter Controls Bar: Mood Dropdown + Status Pills + Sorting */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
+          <div className="flex flex-wrap items-center gap-3">
+            {availableMoods.length > 0 && (
+              <MoodDropdownFilter
+                moods={availableMoods}
+                selectedMoods={selectedMoods}
+                onToggle={handleToggleMood}
+                onReset={() => setSelectedMoods([])}
+              />
+            )}
 
-        {/* Status Pills and Sorting Dropdown */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-3 border-t border-line/50">
-          {/* Status Options */}
-          <div className="flex gap-2 overflow-x-auto py-1 [scrollbar-width:none]">
-            {STATUS_OPTIONS.map((opt) => {
-              const active = status === opt.key;
-              return (
-                <button
-                  key={opt.key}
-                  type="button"
-                  onClick={() => setStatus(opt.key)}
-                  aria-pressed={active}
-                  className={`flex-none px-3.5 py-1.5 rounded-xl border text-xs sm:text-[13px] transition-all duration-150 cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-primary ${
-                    active
-                      ? 'bg-neon-magenta/15 border-neon-magenta/40 text-neon-magenta font-semibold shadow-xs shadow-neon-magenta/15'
-                      : 'bg-surface/80 border-line text-muted hover:border-line-subtle hover:text-text hover:bg-surface-elevated'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+            {/* Status Options */}
+            <div className="flex gap-2 overflow-x-auto py-1 [scrollbar-width:none]">
+              {STATUS_OPTIONS.map((opt) => {
+                const active = status === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setStatus(opt.key)}
+                    aria-pressed={active}
+                    className={`flex-none px-3.5 py-1.5 rounded-xl border text-xs sm:text-[13px] transition-all duration-150 cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-primary ${
+                      active
+                        ? 'bg-neon-magenta/15 border-neon-magenta/40 text-neon-magenta font-semibold shadow-xs shadow-neon-magenta/15'
+                        : 'bg-surface/80 border-line text-muted hover:border-line-subtle hover:text-text hover:bg-surface-elevated'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Sort Dropdown */}

@@ -2,11 +2,12 @@
 
 import { revalidatePath } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
-import { Movie, WatchLog } from '@/types';
-import { buildPosterUrl } from '@/lib/tmdb';
+import { Movie, WatchLog, UpdateMovieMetadataInput } from '@/types';
+import { buildPosterUrl, getTmdbMovieDetail } from '@/lib/tmdb';
 import {
   isValidUuid,
   validateMovieInput,
+  validateUpdateMovieInput,
   validateWatchLogInput,
   extractMoodNames,
   extractWatchLog,
@@ -30,6 +31,8 @@ export async function listMovies(): Promise<Movie[]> {
       id,
       tmdb_id,
       title,
+      original_title,
+      original_language,
       release_year,
       runtime,
       synopsis,
@@ -50,7 +53,10 @@ export async function listMovies(): Promise<Movie[]> {
         theme,
         scene,
         angle,
-        notes
+        notes,
+        created_at,
+        updated_at,
+        watched_at
       )
     `)
     .order('created_at', { ascending: false });
@@ -68,6 +74,8 @@ export async function listMovies(): Promise<Movie[]> {
       id: row.id,
       tmdbId: row.tmdb_id,
       title: row.title,
+      originalTitle: (row as { original_title?: string | null }).original_title ?? null,
+      originalLanguage: (row as { original_language?: string | null }).original_language ?? null,
       year: row.release_year ?? '?',
       runtime: row.runtime ?? '?',
       moods,
@@ -77,6 +85,7 @@ export async function listMovies(): Promise<Movie[]> {
       log,
       posterUrl: row.poster_path ? buildPosterUrl(row.poster_path, 'w500') : null,
       posterPath: row.poster_path ?? null,
+      createdAt: typeof row.created_at === 'string' ? row.created_at : null,
     };
   });
 }
@@ -97,6 +106,8 @@ export async function getMovie(id: string): Promise<Movie | undefined> {
       id,
       tmdb_id,
       title,
+      original_title,
+      original_language,
       release_year,
       runtime,
       synopsis,
@@ -117,7 +128,10 @@ export async function getMovie(id: string): Promise<Movie | undefined> {
         theme,
         scene,
         angle,
-        notes
+        notes,
+        created_at,
+        updated_at,
+        watched_at
       )
     `)
     .eq('id', id)
@@ -134,6 +148,8 @@ export async function getMovie(id: string): Promise<Movie | undefined> {
     id: data.id,
     tmdbId: data.tmdb_id,
     title: data.title,
+    originalTitle: (data as { original_title?: string | null }).original_title ?? null,
+    originalLanguage: (data as { original_language?: string | null }).original_language ?? null,
     year: data.release_year ?? '?',
     runtime: data.runtime ?? '?',
     moods,
@@ -143,12 +159,15 @@ export async function getMovie(id: string): Promise<Movie | undefined> {
     log,
     posterUrl: data.poster_path ? buildPosterUrl(data.poster_path, 'w500') : null,
     posterPath: data.poster_path ?? null,
+    createdAt: typeof data.created_at === 'string' ? data.created_at : null,
   };
 }
 
 export interface AddMovieInput {
   tmdbId?: number | null;
   title: string;
+  originalTitle?: string | null;
+  originalLanguage?: string | null;
   year: number | string;
   runtime: number | string;
   moods: string[]; // nama mood
@@ -162,6 +181,8 @@ export interface AddMovieInput {
  */
 export async function addMovie(input: AddMovieInput): Promise<Movie> {
   let cleanTitle: string;
+  let cleanOrigTitle: string | null = null;
+  let cleanOrigLang: string | null = null;
   let cleanUrl: string | null = null;
   let yearNum: number | null = null;
   let runtimeNum: number | null = null;
@@ -170,6 +191,8 @@ export async function addMovie(input: AddMovieInput): Promise<Movie> {
   try {
     const validated = validateMovieInput(input);
     cleanTitle = validated.cleanTitle;
+    cleanOrigTitle = validated.cleanOrigTitle;
+    cleanOrigLang = validated.cleanOrigLang;
     cleanUrl = validated.cleanUrl;
     yearNum = validated.yearNum;
     runtimeNum = validated.runtimeNum;
@@ -183,6 +206,8 @@ export async function addMovie(input: AddMovieInput): Promise<Movie> {
     ) {
       const validatedFallback = validateMovieInput({ ...input, watchUrl: undefined });
       cleanTitle = validatedFallback.cleanTitle;
+      cleanOrigTitle = validatedFallback.cleanOrigTitle;
+      cleanOrigLang = validatedFallback.cleanOrigLang;
       cleanUrl = null;
       yearNum = validatedFallback.yearNum;
       runtimeNum = validatedFallback.runtimeNum;
@@ -206,8 +231,8 @@ export async function addMovie(input: AddMovieInput): Promise<Movie> {
 
   const moodIds = (moodRows as Array<{ id: string }>).map((m) => m.id);
 
-  // Panggil atomic RPC save_movie_with_moods
-  const { data: newId, error: rpcErr } = await supabase.rpc('save_movie_with_moods', {
+  // Panggil atomic RPC save_movie_with_moods (dengan dukungan dual-title)
+  let { data: newId, error: rpcErr } = await supabase.rpc('save_movie_with_moods', {
     p_title: cleanTitle,
     p_release_year: yearNum,
     p_runtime: runtimeNum,
@@ -217,7 +242,33 @@ export async function addMovie(input: AddMovieInput): Promise<Movie> {
     p_tmdb_id: input.tmdbId ?? null,
     p_mood_ids: moodIds,
     p_poster_path: input.posterPath || null,
+    p_original_title: cleanOrigTitle,
+    p_original_language: cleanOrigLang,
   });
+
+  // Fallback jika database belum menjalankan migrasi Phase 17 (signature lama)
+  if (rpcErr && (rpcErr.message.includes('p_original_title') || rpcErr.message.includes('save_movie_with_moods') || rpcErr.code === 'PGRST202')) {
+    const fallbackRes = await supabase.rpc('save_movie_with_moods', {
+      p_title: cleanTitle,
+      p_release_year: yearNum,
+      p_runtime: runtimeNum,
+      p_synopsis: input.synopsis || '',
+      p_source_url: null,
+      p_watch_url: cleanUrl || null,
+      p_tmdb_id: input.tmdbId ?? null,
+      p_mood_ids: moodIds,
+      p_poster_path: input.posterPath || null,
+    });
+    newId = fallbackRes.data;
+    rpcErr = fallbackRes.error;
+
+    if (!rpcErr && newId && (cleanOrigTitle || cleanOrigLang)) {
+      await supabase
+        .from('movies')
+        .update({ original_title: cleanOrigTitle, original_language: cleanOrigLang })
+        .eq('id', newId as string);
+    }
+  }
 
   if (rpcErr) {
     throw new Error(mapMovieRpcError(rpcErr));
@@ -388,4 +439,142 @@ export async function deleteMovie(id: string): Promise<boolean> {
   revalidatePath('/archive');
 
   return true;
+}
+
+/**
+ * Memperbarui metadata inti film secara atomik via RPC update_movie_metadata.
+ * Mendukung pembaruan mood opsional, judul asli (dual-title), dan menjamin seluruh
+ * relasi anak (watch_sources, watch_logs, journal, notes) tetap utuh.
+ */
+export async function updateMovieMetadata(input: UpdateMovieMetadataInput): Promise<Movie> {
+  const validated = validateUpdateMovieInput(input);
+  const supabase = await createClient();
+
+  let moodIds: string[] | null = null;
+  if (input.moods !== undefined) {
+    if (!Array.isArray(input.moods) || input.moods.length === 0) {
+      throw new Error('Pilih minimal satu mood.');
+    }
+    const { data: moodRows, error: moodErr } = await supabase
+      .from('moods')
+      .select('id, name')
+      .in('name', input.moods);
+
+    if (moodErr || !moodRows || moodRows.length === 0) {
+      throw new Error('Pilih minimal satu mood yang valid.');
+    }
+    moodIds = (moodRows as Array<{ id: string }>).map((m) => m.id);
+  }
+
+  // Panggil atomic RPC update_movie_metadata
+  let rpcErr: { message: string; code?: string } | null = null;
+  try {
+    const res = await supabase.rpc('update_movie_metadata', {
+      p_movie_id: validated.cleanId,
+      p_title: validated.cleanTitle,
+      p_original_title: validated.cleanOrigTitle,
+      p_original_language: validated.cleanOrigLang,
+      p_release_year: validated.yearNum,
+      p_runtime: validated.runtimeNum,
+      p_synopsis: validated.cleanSynopsis,
+      p_poster_path: validated.cleanPosterPath,
+      p_mood_ids: moodIds,
+      p_tmdb_id: input.tmdbId ?? null,
+    });
+    rpcErr = res.error;
+  } catch (err: unknown) {
+    rpcErr = { message: err instanceof Error ? err.message : String(err) };
+  }
+
+  // Fallback jika migration update_movie_metadata belum diaplikasikan di database
+  if (rpcErr && (rpcErr.message.includes('update_movie_metadata') || rpcErr.code === 'PGRST202')) {
+    const updatePayload: Record<string, unknown> = {
+      title: validated.cleanTitle,
+      release_year: validated.yearNum,
+      runtime: validated.runtimeNum,
+      synopsis: validated.cleanSynopsis,
+      poster_path: validated.cleanPosterPath,
+    };
+    if (input.tmdbId !== undefined) {
+      updatePayload.tmdb_id = input.tmdbId;
+    }
+
+    // Coba sertakan original_title dan original_language
+    let updateRes = await supabase
+      .from('movies')
+      .update({
+        ...updatePayload,
+        original_title: validated.cleanOrigTitle,
+        original_language: validated.cleanOrigLang,
+      })
+      .eq('id', validated.cleanId);
+
+    if (updateRes.error && updateRes.error.message.includes('original_title')) {
+      // Kolom belum ada di database, update kolom standar saja
+      updateRes = await supabase
+        .from('movies')
+        .update(updatePayload)
+        .eq('id', validated.cleanId);
+    }
+
+    if (updateRes.error) {
+      throw new Error(updateRes.error.message || 'Gagal memperbarui metadata film.');
+    }
+
+    if (input.moods !== undefined) {
+      await updateMovieMoods(validated.cleanId, input.moods);
+    }
+  } else if (rpcErr) {
+    throw new Error(mapMovieRpcError(rpcErr));
+  }
+
+  const updated = await getMovie(validated.cleanId);
+  if (!updated) {
+    throw new Error('Gagal memuat film setelah pembaruan.');
+  }
+
+  revalidatePath('/');
+  revalidatePath('/bank');
+  revalidatePath('/archive');
+  revalidatePath(`/bank/${validated.cleanId}`);
+
+  return updated;
+}
+
+/**
+ * Menyinkronkan kembali metadata film dari TMDB tanpa merusak mood kurator
+ * maupun data relasi anak lainnya.
+ */
+export async function refreshMovieFromTmdb(movieId: string): Promise<Movie> {
+  if (!movieId || !(await isValidUuid(movieId))) {
+    throw new Error('ID film tidak valid.');
+  }
+
+  const currentMovie = await getMovie(movieId);
+  if (!currentMovie) {
+    throw new Error('Film tidak ditemukan.');
+  }
+
+  if (!currentMovie.tmdbId) {
+    throw new Error('Film ini tidak memiliki TMDB ID untuk disinkronkan.');
+  }
+
+  const tmdbDetail = await getTmdbMovieDetail(currentMovie.tmdbId);
+  if (!tmdbDetail) {
+    throw new Error('Gagal mengambil data film terbaru dari TMDB.');
+  }
+
+  // Perbarui metadata dengan data TMDB yang sudah dinormalisasi oleh resolveMovieTitles
+  // Perhatikan: moods TIDAK dikirim agar relasi mood yang dipilih kurator tetap utuh!
+  return updateMovieMetadata({
+    movieId,
+    title: tmdbDetail.title,
+    originalTitle: tmdbDetail.originalTitle,
+    originalLanguage: tmdbDetail.originalLanguage,
+    year: tmdbDetail.releaseYear,
+    runtime: tmdbDetail.runtime,
+    synopsis: tmdbDetail.overview,
+    posterPath: tmdbDetail.posterPath,
+    tmdbId: tmdbDetail.tmdbId,
+  });
 }

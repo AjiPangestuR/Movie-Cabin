@@ -5,6 +5,8 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { type JournalEntry } from '@/types';
 import { MoodBadge } from './MoodSelector';
+import { CopyButton } from '@/components/CopyButton';
+import { formatJournalEntryText } from '@/lib/clipboard';
 
 interface JournalCardProps {
   entry: JournalEntry;
@@ -22,6 +24,7 @@ function formatIndonesianDate(dateStr: string): string {
 
   const date = new Date(year, month - 1, day);
   return new Intl.DateTimeFormat('id-ID', {
+    weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -180,7 +183,27 @@ export function JournalCard({ entry, className = '', showActions = true }: Journ
           <span>{minutes} mnt baca</span>
         </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          {/* Quick Copy Action */}
+          <CopyButton
+            getText={() =>
+              formatJournalEntryText({
+                title: entry.title,
+                entryDate: entry.entryDate,
+                mood: entry.mood,
+                tags: entry.tags,
+                content: entry.content,
+              })
+            }
+            variant="ghost"
+            size="xs"
+            label="Salin"
+            copiedLabel="Tersalin"
+            toastMessage="Entri jurnal berhasil disalin!"
+            title="Salin isi jurnal"
+            className="text-muted hover:text-text"
+          />
+
           {showActions && (
             <Link
               href={`/journal/${entry.id}/edit`}
@@ -197,7 +220,7 @@ export function JournalCard({ entry, className = '', showActions = true }: Journ
           >
             <span>{entry.isDraft ? 'Lanjutkan' : 'Buka'}</span>
             <svg viewBox="0 0 16 16" className="w-3.5 h-3.5 fill-current transition-transform group-hover:translate-x-0.5" aria-hidden="true">
-              <path d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1 0-1.06z" />
+              <path d="M6.22 3.22a.75.75 0 0 1 1.06 0l4.25 4.25a.75.75 0 0 1 0 1.06l-4.25 4.25a.75.75 0 0 1-1.06-1.06L9.94 8 6.22 4.28a.75.75 0 0 1 0-1.06z" />
             </svg>
           </Link>
         </div>

@@ -38,6 +38,104 @@ export function isValidWatchUrl(url?: string | null): boolean {
 }
 
 /**
+ * Memeriksa apakah sebuah teks mengandung aksara non-Latin
+ * (misal CJK / Ideograf Kanji & Hanzi, Hiragana, Katakana, Hangul Korea, Cyrillic, Thai, Arab, dsb.)
+ */
+export function hasNonLatinCharacters(text: string | null | undefined): boolean {
+  if (!text || typeof text !== 'string') return false;
+  return /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff66-\uff9f\uac00-\ud7af\u0400-\u04ff\u0e00-\u0e7f\u0600-\u06ff\u0370-\u03ff]/u.test(text);
+}
+
+/**
+ * Resolusi judul film ganda (Dual-Title) dengan prioritas aksara Latin untuk tampilan utama.
+ * 1. Prioritaskan judul alternatif Latin resmi dari TMDB (US / GB / ID / Internasional).
+ * 2. Jika title sudah berhuruf Latin, pertahankan sebagai displayTitle.
+ * 3. Jika title mengandung aksara non-Latin, cari alternatif Latin di alternativeTitles TMDB.
+ * 4. Pertahankan judul asli di originalTitle (jangan pernah menimpa atau menghilangkannya).
+ */
+export function resolveMovieTitles(params: {
+  title?: string | null;
+  originalTitle?: string | null;
+  originalLanguage?: string | null;
+  alternativeTitles?: Array<{ iso_3166_1: string; title: string; type?: string }>;
+}): {
+  displayTitle: string;
+  originalTitle: string | null;
+  originalLanguage: string | null;
+  isTransliterated: boolean;
+} {
+  const rawTitle = (params.title || '').trim();
+  const rawOrigTitle = (params.originalTitle || '').trim();
+  const rawLang = (params.originalLanguage || '').trim() || null;
+
+  const titleHasNonLatin = hasNonLatinCharacters(rawTitle);
+  const origHasNonLatin = hasNonLatinCharacters(rawOrigTitle);
+
+  const effectiveOriginalTitle = rawOrigTitle || (titleHasNonLatin ? rawTitle : null);
+
+  // Jika title utama sudah berupa huruf Latin
+  if (rawTitle && !titleHasNonLatin) {
+    return {
+      displayTitle: rawTitle,
+      originalTitle: effectiveOriginalTitle && effectiveOriginalTitle !== rawTitle ? effectiveOriginalTitle : null,
+      originalLanguage: rawLang,
+      isTransliterated: false,
+    };
+  }
+
+  // Jika title utama non-Latin, cari alternatif Latin
+  let latinCandidate: string | null = null;
+  if (Array.isArray(params.alternativeTitles) && params.alternativeTitles.length > 0) {
+    const preferredCountries = ['US', 'GB', 'ID', 'AU', 'CA', 'EN'];
+    for (const country of preferredCountries) {
+      const match = params.alternativeTitles.find(
+        (alt) => alt.iso_3166_1 === country && alt.title && !hasNonLatinCharacters(alt.title)
+      );
+      if (match) {
+        latinCandidate = match.title.trim();
+        break;
+      }
+    }
+
+    if (!latinCandidate) {
+      const anyLatin = params.alternativeTitles.find(
+        (alt) => alt.title && !hasNonLatinCharacters(alt.title)
+      );
+      if (anyLatin) {
+        latinCandidate = anyLatin.title.trim();
+      }
+    }
+  }
+
+  // Jika tidak ditemukan di alternativeTitles, cek apakah rawOrigTitle itu sendiri Latin
+  if (!latinCandidate && !origHasNonLatin && rawOrigTitle) {
+    latinCandidate = rawOrigTitle;
+    return {
+      displayTitle: latinCandidate,
+      originalTitle: rawTitle,
+      originalLanguage: rawLang,
+      isTransliterated: true,
+    };
+  }
+
+  if (latinCandidate) {
+    return {
+      displayTitle: latinCandidate,
+      originalTitle: rawOrigTitle || rawTitle,
+      originalLanguage: rawLang,
+      isTransliterated: true,
+    };
+  }
+
+  return {
+    displayTitle: rawTitle || rawOrigTitle || 'Untitled',
+    originalTitle: rawOrigTitle && rawOrigTitle !== rawTitle ? rawOrigTitle : null,
+    originalLanguage: rawLang,
+    isTransliterated: false,
+  };
+}
+
+/**
  * Validasi input form film baru sebelum dikirim ke database.
  */
 export function validateMovieInput(input: {
@@ -46,8 +144,12 @@ export function validateMovieInput(input: {
   watchUrl?: string;
   year?: number | string;
   runtime?: number | string;
+  originalTitle?: string | null;
+  originalLanguage?: string | null;
 }): {
   cleanTitle: string;
+  cleanOrigTitle: string | null;
+  cleanOrigLang: string | null;
   cleanUrl: string | null;
   yearNum: number | null;
   runtimeNum: number | null;
@@ -59,6 +161,16 @@ export function validateMovieInput(input: {
 
   if (cleanTitle.length > 200) {
     throw new Error('Judul maksimal 200 karakter.');
+  }
+
+  const cleanOrigTitle = (input.originalTitle || '').trim();
+  if (cleanOrigTitle.length > 200) {
+    throw new Error('Judul asli maksimal 200 karakter.');
+  }
+
+  const cleanOrigLang = (input.originalLanguage || '').trim();
+  if (cleanOrigLang.length > 10) {
+    throw new Error('Kode bahasa maksimal 10 karakter.');
   }
 
   if (!input.moods || !Array.isArray(input.moods) || input.moods.length === 0) {
@@ -79,9 +191,80 @@ export function validateMovieInput(input: {
 
   return {
     cleanTitle,
+    cleanOrigTitle: cleanOrigTitle || null,
+    cleanOrigLang: cleanOrigLang || null,
     cleanUrl: cleanUrl || null,
     yearNum,
     runtimeNum,
+  };
+}
+
+/**
+ * Validasi input update metadata film.
+ */
+export function validateUpdateMovieInput(input: {
+  movieId: string;
+  title: string;
+  originalTitle?: string | null;
+  originalLanguage?: string | null;
+  year?: number | string | null;
+  runtime?: number | string | null;
+  synopsis?: string | null;
+  posterPath?: string | null;
+  moods?: string[];
+}): {
+  cleanId: string;
+  cleanTitle: string;
+  cleanOrigTitle: string | null;
+  cleanOrigLang: string | null;
+  yearNum: number | null;
+  runtimeNum: number | null;
+  cleanSynopsis: string;
+  cleanPosterPath: string | null;
+} {
+  const cleanId = (input.movieId || '').trim();
+  if (!cleanId || !isValidUuid(cleanId)) {
+    throw new Error('ID film tidak valid.');
+  }
+
+  const cleanTitle = (input.title || '').trim();
+  if (!cleanTitle || cleanTitle.length < 1) {
+    throw new Error('Judul wajib diisi.');
+  }
+  if (cleanTitle.length > 200) {
+    throw new Error('Judul maksimal 200 karakter.');
+  }
+
+  const cleanOrigTitle = (input.originalTitle || '').trim();
+  if (cleanOrigTitle.length > 200) {
+    throw new Error('Judul asli maksimal 200 karakter.');
+  }
+
+  const cleanOrigLang = (input.originalLanguage || '').trim();
+  if (cleanOrigLang.length > 10) {
+    throw new Error('Kode bahasa maksimal 10 karakter.');
+  }
+
+  const yearNum = parseYear(input.year);
+  if (yearNum !== null && (yearNum < 1870 || yearNum > 2100)) {
+    throw new Error('Tahun rilis harus antara 1870 sampai 2100.');
+  }
+
+  const runtimeNum = parseRuntime(input.runtime);
+
+  if (input.moods !== undefined && (!Array.isArray(input.moods) || input.moods.length === 0)) {
+    throw new Error('Pilih minimal satu mood.');
+  }
+
+  return {
+    cleanId,
+    cleanTitle,
+    cleanOrigTitle: cleanOrigTitle || null,
+    cleanOrigLang: cleanOrigLang || null,
+    yearNum,
+    runtimeNum,
+    cleanSynopsis: (input.synopsis || '').trim(),
+    cleanPosterPath: (input.posterPath || '').trim() || null,
   };
 }
 
@@ -190,7 +373,7 @@ export function extractWatchLog(watchLogs: unknown): WatchLog | undefined {
 
   if (rating === undefined || contentPotential === undefined) return undefined;
 
-  return {
+  const result: WatchLog = {
     rating,
     contentPotential,
     theme: typeof r.theme === 'string' ? r.theme : '',
@@ -198,6 +381,18 @@ export function extractWatchLog(watchLogs: unknown): WatchLog | undefined {
     angle: typeof r.angle === 'string' ? r.angle : '',
     notes: typeof r.notes === 'string' ? r.notes : '',
   };
+
+  if (typeof r.created_at === 'string') {
+    result.createdAt = r.created_at;
+  }
+  if (typeof r.updated_at === 'string') {
+    result.updatedAt = r.updated_at;
+  }
+  if (typeof r.watched_at === 'string') {
+    result.watchedAt = r.watched_at;
+  }
+
+  return result;
 }
 
 /**

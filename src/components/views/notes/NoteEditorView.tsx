@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type PersonalNote } from '@/types';
 import { ConfirmInline } from '@/components/ConfirmInline';
+import { CopyButton } from '@/components/CopyButton';
+import { formatPersonalNoteText } from '@/lib/clipboard';
 import { useToast } from '@/components/Toast';
 import {
   createNoteAction,
@@ -167,33 +169,69 @@ export function NoteEditorView({
           <span>Kembali ke Catatan</span>
         </Link>
 
-        {/* Mobile Top Action Button */}
-        <div className="flex sm:hidden items-center gap-2">
-          <button
-            type="button"
-            disabled={isPending || !content.trim()}
-            onClick={handleSave}
-            className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-primary to-neon-magenta text-white text-xs font-semibold shadow-xs active:scale-95 disabled:opacity-50 cursor-pointer"
-            aria-label="Simpan Catatan"
-            title="Simpan Catatan"
-          >
-            {isPending ? '...' : 'Simpan'}
-          </button>
-        </div>
+        {/* Action Buttons (Copy & Save) */}
+        <div className="flex items-center gap-2">
+          {/* Quick Copy Action in Toolbar */}
+          <CopyButton
+            getText={() =>
+              formatPersonalNoteText({
+                title,
+                createdAt: initialNote?.createdAt || initialNote?.updatedAt,
+                tags,
+                content,
+              })
+            }
+            label="Salin Catatan"
+            copiedLabel="Catatan Tersalin!"
+            variant="secondary"
+            size="sm"
+            toastMessage="Catatan pribadi berhasil disalin!"
+            className="hidden sm:inline-flex"
+          />
 
-        {/* Desktop Status Info */}
-        <div className="hidden sm:flex items-center gap-2 text-xs text-muted">
-          <span className="text-[10px] font-pixel text-muted/70 tracking-wider uppercase">
-            {mode === 'create' ? 'TULIS BARU' : 'EDIT CATATAN'}
-          </span>
-          {initialNote && (
-            <>
-              <span>•</span>
-              <span className="font-mono text-[11px]">
-                {formatNoteDate(initialNote.updatedAt)}
-              </span>
-            </>
-          )}
+          {/* Mobile Top Action Button */}
+          <div className="flex sm:hidden items-center gap-2">
+            <CopyButton
+              getText={() =>
+                formatPersonalNoteText({
+                  title,
+                  createdAt: initialNote?.createdAt || initialNote?.updatedAt,
+                  tags,
+                  content,
+                })
+              }
+              variant="icon"
+              size="sm"
+              title="Salin Catatan"
+              toastMessage="Catatan pribadi berhasil disalin!"
+            />
+
+            <button
+              type="button"
+              disabled={isPending || !content.trim()}
+              onClick={handleSave}
+              className="px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-primary to-neon-magenta text-white text-xs font-semibold shadow-xs active:scale-95 disabled:opacity-50 cursor-pointer"
+              aria-label="Simpan Catatan"
+              title="Simpan Catatan"
+            >
+              {isPending ? '...' : 'Simpan'}
+            </button>
+          </div>
+
+          {/* Desktop Status Info */}
+          <div className="hidden sm:flex items-center gap-2 text-xs text-muted">
+            <span className="text-[10px] font-pixel text-muted/70 tracking-wider uppercase">
+              {mode === 'create' ? 'TULIS BARU' : 'EDIT CATATAN'}
+            </span>
+            {initialNote && (
+              <>
+                <span>•</span>
+                <span className="font-mono text-[11px]">
+                  {formatNoteDate(initialNote.updatedAt)}
+                </span>
+              </>
+            )}
+          </div>
         </div>
       </nav>
 
@@ -343,6 +381,24 @@ export function NoteEditorView({
         </Link>
 
         <div className="flex items-center gap-3">
+          {/* Salin Catatan Action in Footer */}
+          <CopyButton
+            getText={() =>
+              formatPersonalNoteText({
+                title,
+                createdAt: initialNote?.createdAt || initialNote?.updatedAt,
+                tags,
+                content,
+              })
+            }
+            label="Salin Catatan"
+            copiedLabel="Catatan Tersalin!"
+            variant="secondary"
+            size="sm"
+            toastMessage="Catatan pribadi berhasil disalin!"
+            className="font-medium"
+          />
+
           {mode === 'edit' && (
             <ConfirmInline
               isConfirming={isDeleting}

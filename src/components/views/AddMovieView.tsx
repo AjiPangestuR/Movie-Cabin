@@ -19,6 +19,8 @@ interface SelectedMovieState {
   manual: boolean;
   tmdb?: number;
   title: string;
+  originalTitle?: string | null;
+  originalLanguage?: string | null;
   year: number | string;
   runtime: number | string;
   syn: string;
@@ -155,6 +157,8 @@ export function AddMovieView({ initialMoods = [], initialMoodObjects = [] }: Add
       manual: false,
       tmdb: item.tmdbId,
       title: item.title,
+      originalTitle: item.originalTitle && item.originalTitle !== item.title ? item.originalTitle : null,
+      originalLanguage: item.originalLanguage,
       year: item.releaseYear || '',
       runtime: '',
       syn: item.overview,
@@ -180,6 +184,9 @@ export function AddMovieView({ initialMoods = [], initialMoodObjects = [] }: Add
             if (!prev || prev.tmdb !== item.tmdbId) return prev;
             return {
               ...prev,
+              title: detail.title || prev.title,
+              originalTitle: detail.originalTitle || prev.originalTitle,
+              originalLanguage: detail.originalLanguage || prev.originalLanguage,
               runtime: detail.runtime || prev.runtime,
               syn: detail.overview || prev.syn,
               // Pertahankan posterUrl dan posterPath yang sudah ada bila detail tidak menyediakannya
@@ -200,6 +207,8 @@ export function AddMovieView({ initialMoods = [], initialMoodObjects = [] }: Add
     setSelectedMovie({
       manual: true,
       title: query.trim(),
+      originalTitle: null,
+      originalLanguage: null,
       year: '',
       runtime: '',
       syn: '',
@@ -298,6 +307,8 @@ export function AddMovieView({ initialMoods = [], initialMoodObjects = [] }: Add
       const newMovie = await addMovie({
         tmdbId: selectedMovie.tmdb ?? null,
         title: selectedMovie.title,
+        originalTitle: selectedMovie.originalTitle || null,
+        originalLanguage: selectedMovie.originalLanguage || null,
         year: selectedMovie.year || '?',
         runtime: selectedMovie.runtime || '?',
         moods: selectedMoods,
@@ -610,6 +621,11 @@ export function AddMovieView({ initialMoods = [], initialMoodObjects = [] }: Add
                     <h3 className="font-serif font-bold text-base sm:text-lg text-text leading-tight">
                       {selectedMovie.title || 'Belum ada judul'}
                     </h3>
+                    {selectedMovie.originalTitle && selectedMovie.originalTitle !== selectedMovie.title && (
+                      <p className="text-xs text-lavender italic mt-0.5">
+                        {selectedMovie.originalTitle}
+                      </p>
+                    )}
                     <div className="mt-1 text-xs font-mono text-muted flex items-center gap-2">
                       {selectedMovie.year && <span>{selectedMovie.year}</span>}
                       {selectedMovie.runtime && (
